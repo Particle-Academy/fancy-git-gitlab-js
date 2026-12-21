@@ -57,6 +57,16 @@ function hasDotSegment(path: string): boolean {
   return decoded.split("/").some((segment) => segment === "." || segment === "..");
 }
 
+/**
+ * Remove this exact token from text, whatever its shape: a server, or a proxy
+ * in front of it, can echo the credential back, and fancy-git's own redaction
+ * knows `glpat-` but not OAuth, job or other token shapes. A token under 8
+ * characters is left alone rather than mangle unrelated text.
+ */
+function scrub(text: string, token: string | undefined): string {
+  return token && token.length >= 8 ? text.split(token).join("[REDACTED]") : text;
+}
+
 function isApiPath(path: string): boolean {
   return API_PATH.test(path) && !hasDotSegment(path);
 }
@@ -333,7 +343,7 @@ export class GitLabClient {
         // header — is attached as a cause a logger could serialize.
         const e = error as Error & { cause?: { message?: unknown } };
         const reason = e.name === "TimeoutError" ? `timed out after ${this.#timeoutMs} ms` : [e.message, typeof e.cause?.message === "string" ? e.cause.message : ""].filter(Boolean).join(": ");
-        throw new GitError("unknown", `GitLab request ${what} could not be completed: ${reason}`);
+        throw new GitError("unknown", `GitLab request ${what} could not be completed: ${scrub(reason, this.#token)}`);
       }
       if (method !== "GET" || response.status < 500 || response.status > 599 || attempt >= GitLabClient.GET_RETRIES) break;
       await response.body?.cancel().catch(() => undefined);
@@ -346,7 +356,7 @@ export class GitLabClient {
       const described = status ? `a ${status} redirect` : "a redirect";
       throw new GitError("unknown", `GitLab answered ${what} with ${described}. It was not followed, because the request carries a credential and a redirect can lead anywhere. Set the base URL to the instance's canonical https address.`, status || undefined);
     }
-    if (status >= 400) throw await GitLabClient.#httpError(what, response);
+    if (status >= 400) throw await GitLabClient.#httpError(what, response, this.#token);
 
     const raw = await response.text();
     if (raw.trim() === "") return { response, data: undefined };
@@ -355,7 +365,7 @@ export class GitLabClient {
     try {
       data = JSON.parse(raw);
     } catch {
-      const type = response.headers.get("content-type") || "none";
+      const type = scrub(response.headers.get("content-type") || "none", this.#token);
       throw new GitError("unknown", `GitLab answered ${what} with a ${status} that is not JSON (Content-Type: ${type}). Check that the base URL is the GitLab instance itself, not a sign-in page or a proxy in front of it.`, status);
     }
     if (data === null || typeof data !== "object") {
@@ -364,7 +374,7 @@ export class GitLabClient {
     return { response, data };
   }
 
-  static async #httpError(what: string, response: Response): Promise<GitError> {
+  static async #httpError(what: string, response: Response, token: string | undefined): Promise<GitError> {
     const status = response.status;
     const code: GitErrorCode =
       status === 401 || status === 403 ? "auth"
@@ -375,7 +385,7 @@ export class GitLabClient {
       : status === 429 ? "rate_limited"
       : "unknown";
 
-    let message = `GitLab answered ${what} with ${status}: ${await GitLabClient.#errorMessage(response)}`;
+    let message = `GitLab answered ${what} with ${status}: ${await GitLabClient.#errorMessage(response, token)}`;
     if (status === 429) {
       const retry = GitLabClient.#retryAfter(response);
       message += retry === undefined ? ". GitLab did not say when to retry." : `. Retry after ${retry} seconds.`;
@@ -383,8 +393,8 @@ export class GitLabClient {
     return new GitError(code, message, status);
   }
 
-  /** GitLab's error body, in the three shapes it uses. */
-  static async #errorMessage(response: Response): Promise<string> {
+  /** GitLab's error body, in the three shapes it uses, with the token scrubbed BEFORE the cut. */
+  static async #errorMessage(response: Response, token: string | undefined): Promise<string> {
     const fallback = response.statusText || "no reason given";
     let content: any;
     try {
@@ -402,7 +412,7 @@ export class GitLabClient {
       : fallback;
 
     // Bounded and single-line: this ends up in logs.
-    const line = message.replace(/[\x00-\x1F\x7F]+/g, " ");
+    const line = scrub(message, token).replace(/[\x00-\x1F\x7F]+/g, " ");
     return line.length > 500 ? `${line.slice(0, 500)}…` : line;
   }
 

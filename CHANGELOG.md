@@ -16,6 +16,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Security
 
+- **The token no longer appears in error messages.** An error built from
+  GitLab's response body, its `Content-Type`, or a network failure carried
+  whatever the server or a proxy in front of it echoed, so a server that echoed
+  the request's credential put it in the `GitError` message, and from there
+  into logs. fancy-git's own redaction catches `glpat-` tokens but not OAuth,
+  CI job or other token shapes. The client's exact token is now scrubbed
+  (`[REDACTED]`) from all of these, before the 500-character cut so no prefix
+  of it survives. The same fix as the PHP twin.
+
+  **What you must do:** upgrade. If your logs may hold such messages, rotate
+  the token.
 - Patch the Vite development dependency tree for GHSA-p4f5-76q4-ffq7; dev-server only; the published package is unchanged.
 
 ## 0.3.2 — 2026-11-19
