@@ -14,6 +14,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **`limit` is the default when it is not a number.** Text was sent as 1. It is now 30, as
+  in every fancy-git adapter. A number is still held to 1 to 100.
+
+  **What you must do:** nothing, unless you pass text as a limit.
+
 ## [0.3.4] - 2026-12-23
 
 ### Fixed

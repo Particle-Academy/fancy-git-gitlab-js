@@ -15,6 +15,21 @@ function invalid(message: string): GitError {
   return new GitError("invalid_argument", message);
 }
 
+const DEFAULT_PAGE_LENGTH = 30;
+const MIN_PAGE_LENGTH = 1;
+const MAX_PAGE_LENGTH = GitLabClient.MAX_PER_PAGE;
+
+/**
+ * The `per_page` for a list call, held to what GitLab serves.
+ * A whole number written as a string counts as a number, because a limit often
+ * comes from a query string; anything else that is not a number is the default.
+ */
+function pageLength(limit: unknown): number {
+  const value = typeof limit === "string" && /^-?[0-9]+$/.test(limit) ? Number(limit) : limit;
+  if (typeof value !== "number" || Number.isNaN(value)) return DEFAULT_PAGE_LENGTH;
+  return Math.trunc(Math.max(MIN_PAGE_LENGTH, Math.min(MAX_PAGE_LENGTH, value)));
+}
+
 /** GitLab marks a merge request as a draft by its title, and only by its title. */
 const DRAFT_TITLE = /^\s*(?:\[draft\]|\(draft\)|draft:)/i;
 
@@ -59,10 +74,9 @@ export class GitLabProvider implements GitProvider {
     // GitLab has no "draft" state to filter on; drafts are opened MRs. No state
     // means no filter, which GitLab reads as `all`.
     const state = query.state === "merged" ? "merged" : query.state === "closed" ? "closed" : query.state ? "opened" : undefined;
-    const limit = Math.max(1, Math.min(GitLabClient.MAX_PER_PAGE, Math.trunc(Number(query.limit ?? 30)) || 1));
     const page = query.cursor === undefined ? undefined : GitLabProvider.#cursor(query.cursor);
 
-    const response = await this.#client.get(path, { state, per_page: limit, page });
+    const response = await this.#client.get(path, { state, per_page: pageLength(query.limit), page });
 
     return {
       items: GitLabClient.items(response.data, `GET ${path}`, response.status).map((item) => this.#mapReview(item)),

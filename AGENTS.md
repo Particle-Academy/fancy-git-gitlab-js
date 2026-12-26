@@ -41,6 +41,8 @@ const providers = new ProviderRegistry().register(gitlab);
 - Failures are fancy-git's `GitError` with a `code` (`auth`, `not_found`,
   `conflict`, `invalid_argument`, `rate_limited`, ...); the HTTP status is
   `exitCode`.
+- `listReviews` with no `state` lists every state; `open` and `draft` list the open
+  ones. `limit` is held to 1 to 100 (default 30).
 
 ## Traps
 
