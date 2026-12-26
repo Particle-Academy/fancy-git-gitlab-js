@@ -4,7 +4,8 @@
  * the host takes.
  */
 import { describe, expect, it } from "vitest";
-import { GitLabProvider } from "../src/index.js";
+import { GitError } from "@particle-academy/fancy-git";
+import { GitLabClient, GitLabProvider } from "../src/index.js";
 import { FakeGitLab, TOKEN } from "./support/fake-gitlab.js";
 
 const REF = { provider: "gitlab" as const, owner: "group", name: "app" };
@@ -58,5 +59,26 @@ describe("the review list", () => {
     [7.9, "7"],
   ])("a limit of %s is held to %s", async (limit, perPage) => {
     expect((await sentQuery({ limit })).per_page).toBe(perPage);
+  });
+});
+
+describe("a path cannot escape the API root", () => {
+  it.each([
+    "../x", "projects/../../x", "projects/%2e%2e/x", "projects/..%2F..%2Fx", "x?y=1", "x#y", "/x", "//evil.example/x", "x//y", "", "x\n",
+    "@evil.example/x", "https://evil.example/x", "x\\y", "x y", undefined,
+  ])("%j", async (path) => {
+    for (const call of [
+      (client: GitLabClient) => client.get(path as string),
+      (client: GitLabClient) => client.getAll(path as string),
+      (client: GitLabClient) => client.post(path as string, {}),
+    ]) {
+      const gitlab = new FakeGitLab([FakeGitLab.json([])]);
+      const error = await call(new GitLabClient({ token: TOKEN, fetch: gitlab.fetch })).then(() => undefined, (thrown: unknown) => thrown as GitError);
+
+      expect(error).toBeInstanceOf(GitError);
+      expect(error!.code).toBe("invalid_argument");
+      expect(error!.message).not.toContain("evil");
+      expect(() => gitlab.request()).toThrow();
+    }
   });
 });
