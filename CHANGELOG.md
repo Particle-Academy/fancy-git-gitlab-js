@@ -14,6 +14,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-26
+
 ### Fixed
 
 - **`limit` is the default when it is not a number.** Text was sent as 1. It is now 30, as
